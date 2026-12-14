@@ -1,0 +1,40 @@
+# private notes / not for the repo
+.claude/
+NEEDS_FROM_ME.md
+PERMISSIONS_PLAN.md
+COST_LOG.md
+DISCORD_POST.md
+scratch/
+*.log
+
+# python
+__pycache__/
+*.pyc
+.venv*/
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# rust / build caches
+target/
+build/
+dist/
+*.egg-info/
+
+# downloaded data
+datasheets/
+downloads/
+*.zip
+*.tar.gz
+*.npz
+*.npy
+*.csv
+
+# cloned upstream repos
+elodin/
+aleph-template-project/
+third_party/
+
+# macOS
+.DS_Store
+._*
