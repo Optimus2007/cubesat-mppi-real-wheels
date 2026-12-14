@@ -1,0 +1,6 @@
+elodin==0.23.0
+jax==0.10.0
+jaxlib==0.10.0
+numpy==2.5.5
+matplotlib==3.11.2
+polars==2.2.0
