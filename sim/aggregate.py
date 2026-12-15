@@ -76,7 +76,10 @@ def evaluate(runs):
             "a": "real wheels, 20 attitudes from rest",
             "a80": "real wheels, 5 attitudes, example's 80 deg/s spin",
             "b": "real wheels, 8 x 90 deg slews then hold",
-            "c": "real wheels, 8 x 90 deg slews, wheels preloaded to 75 % capacity"}
+            "c": "real wheels, 8 x 90 deg slews, wheels preloaded to 75 % capacity",
+            "a_cf": "as a, torque clipped before the momentum cutoff test",
+            "b_cf": "as b, torque clipped before the momentum cutoff test",
+            "c_cf": "as c, torque clipped before the momentum cutoff test"}
     res = {}
     for k, desc in sets.items():
         rows = load(os.path.join(runs, k))

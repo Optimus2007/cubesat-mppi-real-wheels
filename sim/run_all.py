@@ -10,14 +10,17 @@ MPPI was tuned only on TUNE_Q0 and TUNE_SLEW, never on these):
   a80      real wheels, first 5 attitudes, the example's 80 deg/s initial spin
   b        real wheels, 8 slews of 90 deg from the pointing goal at rest (slew at t = 10 s)
   c        as b, with every wheel preloaded to 75 % of its momentum capacity (8 sign patterns)
+  a_cf, b_cf, c_cf   a, b, c with CUBESAT_CUTOFF=clipfirst
 Each run writes <out>/<set>/<name>.json (one metrics line) and .npz (10 Hz series).
 """
 import argparse
 import itertools
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,6 +43,8 @@ SECONDS = 180.0
 
 
 def jobs(name):
+    if name.endswith("_cf"):  # same runs with the clip-first wheel model
+        return [(n, c, {**e, "CUBESAT_CUTOFF": "clipfirst"}) for n, c, e in jobs(name[:-3])]
     import params as P  # noqa: F401  (CONFIG comes from each job's env)
     h75 = 0.75 * 10.8e-3  # CubeWheel Medium capacity, params.CW_MED_H_MAX
     out = []
@@ -90,10 +95,16 @@ def main():
         base = os.path.join(d, name)
         if os.path.exists(base + ".json") and os.path.getsize(base + ".json") > 0:
             return base
-        e = {**os.environ, **env, **extra, "PYTHONDONTWRITEBYTECODE": "1"}
+        # elodin leaves its database in TMPDIR: 8 GB sparse files, ~35 MB really used. Keep it on
+        # the system disk: exFAT has no sparse files, so there each run would take 64 GB.
+        tmp = tempfile.mkdtemp(prefix="cubesat_run_")
+        e = {**os.environ, **env, **extra, "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": tmp}
         with open(base + ".json", "w") as f, open(base + ".err", "w") as g:
-            subprocess.run([sys.executable, os.path.join(HERE, "run_one.py"), ctrl, str(SECONDS),
-                            base + ".npz"], env=e, stdout=f, stderr=g, check=False)
+            try:
+                subprocess.run([sys.executable, os.path.join(HERE, "run_one.py"), ctrl, str(SECONDS),
+                                base + ".npz"], env=e, stdout=f, stderr=g, check=False)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
         return base
 
     with ThreadPoolExecutor(a.workers) as ex:
