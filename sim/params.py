@@ -8,6 +8,13 @@ import os
 
 CONFIG = os.environ.get("CUBESAT_CONFIG", "real")
 
+# Order of the momentum cutoff and the torque clip in the wheel model.
+#   example   as shipped: the cutoff tests the torque BEFORE the clip, so a large command can
+#             be refused outright while the wheel still has room
+#   clipfirst clip to the torque limit first, then test the momentum the wheel would really reach
+CUTOFF = os.environ.get("CUBESAT_CUTOFF", "example")
+assert CUTOFF in ("example", "clipfirst"), CUTOFF
+
 # ---------------------------------------------------------------- real wheel
 # CubeSpace CubeWheel ICD, Ver 1.17 (02/12/2020), Table 9 "CubeWheel Medium Specifications"
 CW_MED_H_MAX = 10.8e-3          # "Maximum momentum storage 10.8 mNms"

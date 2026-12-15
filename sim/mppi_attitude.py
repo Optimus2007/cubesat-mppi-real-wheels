@@ -33,12 +33,15 @@ NSUB = 4  # model substeps per plan step
 DT_PLAN = 0.1  # s; the sim runs 120 Hz, so one plan every 12 ticks (10 Hz)
 H = 30  # 3 s horizon
 K = int(os.environ.get("MPPI_K", "1024"))  # samples
-SIGMA = float(os.environ.get("MPPI_SIGMA_X", "4.0")) * TAU_CLAMP
-LAM = float(os.environ.get("MPPI_LAM", "0.01"))
+# Defaults: CUBESAT_CONFIG=example uses the earlier run's values; real uses the config picked
+# from 36 tried on the tuning set only (results/mppi_tuning.json)
+_EX = P.CONFIG == "example"
+SIGMA = float(os.environ.get("MPPI_SIGMA_X", "4.0" if _EX else "0.0625")) * TAU_CLAMP
+LAM = float(os.environ.get("MPPI_LAM", "0.01" if _EX else "0.00001"))
 W_ATT, W_TERM = 1.0, 20.0
 W_RATE = float(os.environ.get("MPPI_WRATE", "4.0"))
 W_U = float(os.environ.get("MPPI_WU", "1e3")) * (0.002 / TAU_CLAMP) ** 2  # scale-free
-W_HSAT = float(os.environ.get("MPPI_WHSAT", "0.0"))  # penalty on (|h|/H_MAX)^4
+W_HSAT = float(os.environ.get("MPPI_WHSAT", "0.0" if _EX else "0.01"))  # penalty on (|h|/H_MAX)^4
 
 
 def qmul(a, b):
@@ -58,6 +61,8 @@ def wheels(h, u, dt):
     """Simulator's rw_drag + saturate_force per axis: command u -> applied torque, new h."""
     speed = (h if P.SIGNED_SPEED else jnp.abs(h)) / I_WHEEL
     tau = u - COULOMB * jnp.sign(speed) - CV * speed
+    if P.CUTOFF == "clipfirst":
+        tau = jnp.clip(tau, -TAU_CLAMP, TAU_CLAMP)
     tau = jnp.where(jnp.abs(h + tau * dt) < H_MAX, tau, 0.0)
     tau = jnp.clip(tau, -TAU_CLAMP, TAU_CLAMP)
     return tau, h + tau * dt

@@ -512,6 +512,8 @@ def rw_drag(speed: RWSpeed, force: RWForce, axis: RWAxis) -> tuple[RWForce, RWFr
 
 @el.map
 def saturate_force(force: RWForce, ang_momentum: RWAngMomentum) -> tuple[RWForce, RWAngMomentum]:
+    if PRM.CUTOFF == "clipfirst":
+        force = el.SpatialForce(torque=np.clip(force.torque(), -rw_force_clamp, rw_force_clamp))
     new_ang_momentum = ang_momentum + force.torque() * SIM_TIME_STEP
     torque = jax.lax.select(np.abs(new_ang_momentum) < PRM.H_MAX, force.torque(), np.zeros(3))
     torque = np.clip(torque, -rw_force_clamp, rw_force_clamp)

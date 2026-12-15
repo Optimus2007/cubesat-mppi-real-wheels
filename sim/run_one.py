@@ -82,7 +82,7 @@ jit = max(float((ev[i:i + win].max(0) - ev[i:i + win].min(0)).max())
 at_lim = onp.any(onp.abs(tau_axis[1:]) >= 0.999 * P.TAU_MAX, axis=1)
 peak_h = float(onp.abs(h).max() / P.H_MAX * 100)
 out = {
-    "controller": ctrl, "config": P.CONFIG, "q0": S._Q0_ENV, "w0_deg_s": float(os.environ.get("CUBESAT_W0_DEG", "80")),
+    "controller": ctrl, "config": P.CONFIG, "cutoff": P.CUTOFF, "q0": S._Q0_ENV, "w0_deg_s": float(os.environ.get("CUBESAT_W0_DEG", "80")),
     "h0": S._H0, "slew_t": S.SLEW_T, "slew_deg": S.SLEW_DEG, "slew_axis": S._SLEW_AXIS,
     "seconds": seconds, "ticks": ticks,
     "settling_s": settle, "ss_mean_deg": float(err[ss].mean()), "ss_max_deg": float(err[ss].max()),

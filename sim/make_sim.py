@@ -19,7 +19,9 @@ unchanged):
   5. controller from $CUBESAT_CONTROLLER: "lqr" (the example's `control`) or "mppi"
      (mppi_attitude.plan every 12 ticks = 10 Hz, held in between, plus a wheel momentum
      observer)
-  6. editor schematic and w.run(...) removed; the module exposes `w` and `system`.
+  6. $CUBESAT_CUTOFF=clipfirst clips the torque before the momentum cutoff test (default
+     "example" keeps the shipped order; see params.py)
+  7. editor schematic and w.run(...) removed; the module exposes `w` and `system`.
 """
 import sys
 
@@ -71,6 +73,12 @@ sub(src[s:e], '''def rw_drag(speed: RWSpeed, force: RWForce, axis: RWAxis) -> tu
     ''')
 sub("torque = jax.lax.select(np.abs(new_ang_momentum) < 0.04, force.torque(), np.zeros(3))",
     "torque = jax.lax.select(np.abs(new_ang_momentum) < PRM.H_MAX, force.torque(), np.zeros(3))")
+
+sub("    new_ang_momentum = ang_momentum + force.torque() * SIM_TIME_STEP\n",
+    """    if PRM.CUTOFF == "clipfirst":
+        force = el.SpatialForce(torque=np.clip(force.torque(), -rw_force_clamp, rw_force_clamp))
+    new_ang_momentum = ang_momentum + force.torque() * SIM_TIME_STEP
+""")
 
 # initial wheel momentum
 sub('''    ReactionWheel(
