@@ -17,11 +17,14 @@ unchanged):
      goal to a fixed inertial target = start goal rotated by $CUBESAT_SLEW_DEG about body
      axis $CUBESAT_SLEW_AXIS, held to the end
   5. controller from $CUBESAT_CONTROLLER: "lqr" (the example's `control`) or "mppi"
-     (mppi_attitude.plan every 12 ticks = 10 Hz, held in between, plus a wheel momentum
+     (mppi_attitude.plan every 100 ms = 12 ticks at 120 Hz, held in between, plus a wheel momentum
      observer)
   6. $CUBESAT_CUTOFF=clipfirst clips the torque before the momentum cutoff test (default
      "example" keeps the shipped order; see params.py)
   7. editor schematic and w.run(...) removed; the module exposes `w` and `system`.
+  8. $CUBESAT_RATE_HZ sets the sim rate (default 120). MPPI keeps its 100 ms replan period and
+     holds its command in between; the Kalman filter and LQR run every tick
+  9. $CUBESAT_WHEEL_ANGLE=1 integrates each wheel's rotation angle (rw_angle) for the 3D view
 """
 import sys
 
@@ -42,7 +45,11 @@ sub("import elodin as el\n", "import elodin as el\nimport params as PRM\nimport 
 sub("initial_angular_vel = angular_vel_axis * np.radians(80)\n",
     'initial_angular_vel = angular_vel_axis * np.radians(float(os.environ.get("CUBESAT_W0_DEG", "80")))\n')
 sub("rw_force_clamp = 0.002\n", "rw_force_clamp = PRM.TAU_MAX\n")
-sub("SIM_TIME_STEP = 1.0 / 120.0\n", """SIM_TIME_STEP = 1.0 / 120.0
+sub("SIM_TIME_STEP = 1.0 / 120.0\n", """SIM_RATE_HZ = float(os.environ.get("CUBESAT_RATE_HZ", "120"))
+SIM_TIME_STEP = 1.0 / SIM_RATE_HZ
+PLAN_TICKS = round(0.1 * SIM_RATE_HZ)  # MPPI replans every 100 ms, command held in between
+assert abs(PLAN_TICKS * SIM_TIME_STEP - 0.1) < 1e-9, "the rate must give whole ticks per 0.1 s"
+WHEEL_ANGLE = os.environ.get("CUBESAT_WHEEL_ANGLE", "0") == "1"
 _Q0_ENV = os.environ.get("CUBESAT_Q0", "0,0,0,1")
 CONTROLLER = os.environ.get("CUBESAT_CONTROLLER", "lqr")
 MPPI_SEED = int(os.environ.get("CUBESAT_MPPI_SEED", "0"))
@@ -78,6 +85,26 @@ sub("    new_ang_momentum = ang_momentum + force.torque() * SIM_TIME_STEP\n",
     """    if PRM.CUTOFF == "clipfirst":
         force = el.SpatialForce(torque=np.clip(force.torque(), -rw_force_clamp, rw_force_clamp))
     new_ang_momentum = ang_momentum + force.torque() * SIM_TIME_STEP
+""")
+
+# wheel angle for the 3D view, integrated like the drone example's motor_rotation
+sub("@el.map\ndef rw_drag(", '''RWAngle = Annotated[
+    jax.Array,
+    el.Component("rw_angle", el.ComponentType(el.PrimitiveType.F64, ())),
+]
+
+
+@el.map
+def wheel_angle(angle: RWAngle, speed: RWSpeed) -> RWAngle:
+    # degrees, whole turns kept: wrapping would lose motion between samples
+    return angle + np.degrees(speed) * SIM_TIME_STEP
+
+
+@el.map
+def rw_drag(''')
+sub("    friction: RWFriction = field(default_factory=lambda: np.float64(0.0))\n",
+    """    friction: RWFriction = field(default_factory=lambda: np.float64(0.0))
+    angle: RWAngle = field(default_factory=lambda: np.float64(0.0))
 """)
 
 # initial wheel momentum
@@ -155,10 +182,11 @@ def mppi_control(
     h_est: MppiH,
 ) -> tuple[ControlForce, MppiU, MppiTick, MppiHeld, MppiH]:
     def do_plan(_):
-        key = jax.random.fold_in(jax.random.PRNGKey(MPPI_SEED), tick.astype(np.int32))
+        # same noise sequence per plan at any sim rate (12 = ticks per plan at 120 Hz)
+        key = jax.random.fold_in(jax.random.PRNGKey(MPPI_SEED), np.round(tick / PLAN_TICKS * 12).astype(np.int32))
         return MPPI.plan(att_est.vector(), ang_vel, h_est, goal.vector(), u_nom, key)
 
-    u0, u_next = jax.lax.cond(np.mod(tick, 12.0) == 0.0, do_plan, lambda _: (held, u_nom), None)
+    u0, u_next = jax.lax.cond(np.mod(tick, float(PLAN_TICKS)) == 0.0, do_plan, lambda _: (held, u_nom), None)
     # wheel momentum observer: the wheel chain driven by the command, one tick
     _, h_next = MPPI.wheels(h_est, u0, SIM_TIME_STEP)
     return el.SpatialForce(torque=u0), u_next, tick + 1.0, u0, h_next
@@ -193,6 +221,8 @@ src = src[:s] + '''system = el.six_dof(
     | earth_point,
     integrator=el.Integrator.SemiImplicit,
 )
+if WHEEL_ANGLE:
+    system = system | wheel_angle
 '''
 open(sys.argv[2], "w").write(src)
 print("wrote", sys.argv[2])

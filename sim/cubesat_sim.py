@@ -45,7 +45,11 @@ v0 = east * velocity
 # Aft-west + up: look east at the coast/limb with the sat in the near field.
 cam = -east * 20.0 + up * 6.0
 look = east * 2.0
-SIM_TIME_STEP = 1.0 / 120.0
+SIM_RATE_HZ = float(os.environ.get("CUBESAT_RATE_HZ", "120"))
+SIM_TIME_STEP = 1.0 / SIM_RATE_HZ
+PLAN_TICKS = round(0.1 * SIM_RATE_HZ)  # MPPI replans every 100 ms, command held in between
+assert abs(PLAN_TICKS * SIM_TIME_STEP - 0.1) < 1e-9, "the rate must give whole ticks per 0.1 s"
+WHEEL_ANGLE = os.environ.get("CUBESAT_WHEEL_ANGLE", "0") == "1"
 _Q0_ENV = os.environ.get("CUBESAT_Q0", "0,0,0,1")
 CONTROLLER = os.environ.get("CUBESAT_CONTROLLER", "lqr")
 MPPI_SEED = int(os.environ.get("CUBESAT_MPPI_SEED", "0"))
@@ -443,10 +447,11 @@ def mppi_control(
     h_est: MppiH,
 ) -> tuple[ControlForce, MppiU, MppiTick, MppiHeld, MppiH]:
     def do_plan(_):
-        key = jax.random.fold_in(jax.random.PRNGKey(MPPI_SEED), tick.astype(np.int32))
+        # same noise sequence per plan at any sim rate (12 = ticks per plan at 120 Hz)
+        key = jax.random.fold_in(jax.random.PRNGKey(MPPI_SEED), np.round(tick / PLAN_TICKS * 12).astype(np.int32))
         return MPPI.plan(att_est.vector(), ang_vel, h_est, goal.vector(), u_nom, key)
 
-    u0, u_next = jax.lax.cond(np.mod(tick, 12.0) == 0.0, do_plan, lambda _: (held, u_nom), None)
+    u0, u_next = jax.lax.cond(np.mod(tick, float(PLAN_TICKS)) == 0.0, do_plan, lambda _: (held, u_nom), None)
     # wheel momentum observer: the wheel chain driven by the command, one tick
     _, h_next = MPPI.wheels(h_est, u0, SIM_TIME_STEP)
     return el.SpatialForce(torque=u0), u_next, tick + 1.0, u0, h_next
@@ -502,6 +507,18 @@ def calculate_speed(ang_momentum: RWAngMomentum, axis: RWAxis) -> RWSpeed:
     return np.array(la.norm(ang_momentum) / i)
 
 
+RWAngle = Annotated[
+    jax.Array,
+    el.Component("rw_angle", el.ComponentType(el.PrimitiveType.F64, ())),
+]
+
+
+@el.map
+def wheel_angle(angle: RWAngle, speed: RWSpeed) -> RWAngle:
+    # degrees, whole turns kept: wrapping would lose motion between samples
+    return angle + np.degrees(speed) * SIM_TIME_STEP
+
+
 @el.map
 def rw_drag(speed: RWSpeed, force: RWForce, axis: RWAxis) -> tuple[RWForce, RWFriction]:
     # Coulomb + viscous friction, numbers from params.py (the example's Stribeck branch is
@@ -533,6 +550,7 @@ class ReactionWheel(el.Archetype):
     speed: RWSpeed = field(default_factory=lambda: np.float64(0.0))
     voltage: RWVoltage = field(default_factory=lambda: np.float64(0.0))
     friction: RWFriction = field(default_factory=lambda: np.float64(0.0))
+    angle: RWAngle = field(default_factory=lambda: np.float64(0.0))
 
 
 @el.system
@@ -731,3 +749,5 @@ system = el.six_dof(
     | earth_point,
     integrator=el.Integrator.SemiImplicit,
 )
+if WHEEL_ANGLE:
+    system = system | wheel_angle

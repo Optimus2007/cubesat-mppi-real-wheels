@@ -34,7 +34,11 @@ SS_WINDOW = 30.0
 dt = S.SIM_TIME_STEP
 ticks = int(round(seconds / dt))
 ex = S.w.build(S.system, simulation_rate=1.0 / dt, start_timestamp=S.START_TIMESTAMP_US,
-               backend="jax-cpu", optimize=True)
+               backend="jax-cpu", optimize=True,
+               # $CUBESAT_DB keeps the run's database there (8 GB sparse files: never on exFAT)
+               db_path=os.environ.get("CUBESAT_DB") or None,
+               # playback speed the editor starts with when it opens that database
+               default_playback_speed=float(os.environ.get("CUBESAT_PLAYBACK", "1")))
 ex.run(1)  # first tick compiles; not timed
 t0 = time.perf_counter()
 ex.run(ticks)
@@ -78,13 +82,13 @@ ss = t >= t[-1] - SS_WINDOW
 win = int(round(P.REQ_JITTER_WINDOW_S / dt))
 ev = evec[ss]
 jit = max(float((ev[i:i + win].max(0) - ev[i:i + win].min(0)).max())
-          for i in range(0, max(1, len(ev) - win + 1), 12))
+          for i in range(0, max(1, len(ev) - win + 1), S.PLAN_TICKS))
 at_lim = onp.any(onp.abs(tau_axis[1:]) >= 0.999 * P.TAU_MAX, axis=1)
 peak_h = float(onp.abs(h).max() / P.H_MAX * 100)
 out = {
     "controller": ctrl, "config": P.CONFIG, "cutoff": P.CUTOFF, "q0": S._Q0_ENV, "w0_deg_s": float(os.environ.get("CUBESAT_W0_DEG", "80")),
     "h0": S._H0, "slew_t": S.SLEW_T, "slew_deg": S.SLEW_DEG, "slew_axis": S._SLEW_AXIS,
-    "seconds": seconds, "ticks": ticks,
+    "seconds": seconds, "ticks": ticks, "rate_hz": S.SIM_RATE_HZ,
     "settling_s": settle, "ss_mean_deg": float(err[ss].mean()), "ss_max_deg": float(err[ss].max()),
     "jitter_p2p_deg": jit,
     "meets_req": bool(err[ss].max() <= P.REQ_ACCURACY_DEG and jit <= P.REQ_JITTER_DEG),
@@ -96,6 +100,7 @@ out = {
     "wall_ms_per_tick": 1000 * wall / ticks,
 }
 if len(sys.argv) > 3:
-    k = 12  # 10 Hz series for charts
-    onp.savez_compressed(sys.argv[3], t=t[::k], err=err[::k], h=h[::k], tau=tau_axis[::k])
+    # 10 Hz series for charts; $CUBESAT_SERIES=full keeps every tick (for the video overlay)
+    k = 1 if os.environ.get("CUBESAT_SERIES") == "full" else S.PLAN_TICKS
+    onp.savez_compressed(sys.argv[3], t=t[::k], err=err[::k], evec=evec[::k], h=h[::k], tau=tau_axis[::k])
 print(json.dumps(out))
