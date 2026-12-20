@@ -1,6 +1,7 @@
 """Run the same sets as run_all.py on Modal CPU containers instead of this machine.
 
     modal run sim/modal_run.py --sets c_cf,b_cf,a_cf [--names lqr_00,mppi_00] [--out scratch/runs]
+        [--rate 1000]   # sim rate in Hz; use a separate --out for it
 
 Writes the same <out>/<set>/<name>.json and .npz files; finished runs are skipped.
 """
@@ -18,7 +19,7 @@ if modal.is_local():
     image = image.add_local_dir(HERE, "/root/sim", ignore=["**/._*", "**/__pycache__/**"])
 
 
-@app.function(image=image, cpu=2.0, memory=4096, timeout=900, max_containers=20)
+@app.function(image=image, cpu=2.0, memory=4096, timeout=3600, max_containers=20)
 def one(set_name, name, ctrl, env, seconds):
     import subprocess
     import tempfile
@@ -32,7 +33,7 @@ def one(set_name, name, ctrl, env, seconds):
 
 
 @app.local_entrypoint()
-def main(sets: str, names: str = "", out: str = "scratch/runs"):
+def main(sets: str, names: str = "", out: str = "scratch/runs", rate: int = 120):
     import json
     sys.path.insert(0, HERE)
     import run_all
@@ -43,7 +44,7 @@ def main(sets: str, names: str = "", out: str = "scratch/runs"):
             f = os.path.join(out, s, name + ".json")
             if (names and name not in names.split(",")) or (os.path.exists(f) and os.path.getsize(f)):
                 continue
-            todo.append((s, name, ctrl, env, run_all.SECONDS))
+            todo.append((s, name, ctrl, {**env, "CUBESAT_RATE_HZ": str(rate)}, run_all.SECONDS))
     print(len(todo), "runs", flush=True)
     secs = failed = 0
     for r in one.starmap(todo, order_outputs=False, return_exceptions=True):

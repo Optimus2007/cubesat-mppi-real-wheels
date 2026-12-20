@@ -71,7 +71,7 @@ def tune(runs):
     print("chosen", res["chosen"])
 
 
-def evaluate(runs):
+def evaluate(runs, out):
     sets = {"a_ex": "example wheels + OreSat inertia, 20 attitudes, 80 deg/s spin (as shipped)",
             "a": "real wheels, 20 attitudes from rest",
             "a80": "real wheels, 5 attitudes, example's 80 deg/s spin",
@@ -99,7 +99,7 @@ def evaluate(runs):
                                                   "jitter_p2p_deg", "meets_req", "t_at_torque_limit_s",
                                                   "peak_h_pct", "effort_Nms")} for r in rows]}
     os.makedirs("results", exist_ok=True)
-    json.dump(res, open("results/summary.json", "w"), indent=1)
+    json.dump(res, open(out, "w"), indent=1)
     for k, v in res.items():
         for c in ("lqr", "mppi"):
             s = v[c]
@@ -114,5 +114,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("what", choices=["tune", "eval"])
     ap.add_argument("--runs", default="scratch/runs")
+    ap.add_argument("--out", default="results/summary.json", help="eval only")
     a = ap.parse_args()
-    tune(a.runs) if a.what == "tune" else evaluate(a.runs)
+    tune(a.runs) if a.what == "tune" else evaluate(a.runs, a.out)
