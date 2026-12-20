@@ -71,6 +71,36 @@ def tune(runs):
     print("chosen", res["chosen"])
 
 
+def tune_hybrid(runs, out):
+    rows = load(os.path.join(runs, "htune"))
+    cfg = {}
+    for r in rows:
+        cfg.setdefault(r["run"].split("__")[0], []).append(r)
+
+    def line(name, rs):
+        m = lambda k: st.mean(r[k] for r in rs)  # noqa: E731
+        settle = [r["settling_s"] for r in rs]
+        return {"config": name, "n_runs": len(rs), "n_meet": sum(r["meets_req"] for r in rs),
+                "mean_effort_Nms": m("effort_Nms"), "mean_effort_slew_Nms": m("effort_slew_Nms"),
+                "mean_effort_hold_Nms": m("effort_hold_Nms"),
+                "mean_settling_s": None if None in settle else st.mean(settle),
+                "max_jitter_p2p_deg": max(r["jitter_p2p_deg"] for r in rs),
+                "mean_ss_mean_deg": m("ss_mean_deg"), "max_peak_h_pct": max(r["peak_h_pct"] for r in rs),
+                "handoff_s": [r.get("handoff_s") for r in rs]}
+
+    res = [line(k, v) for k, v in cfg.items()]
+    res.sort(key=lambda x: (-x["n_meet"], x["mean_effort_Nms"]))
+    base = load(os.path.join(runs, "tune"))
+    ref = [line(c, [r for r in base if r["controller"] == c]) for c in ("lqr", "mppi")]
+    json.dump({"rule": "most tuning runs meeting the requirement, then lowest mean total effort; tuning set = "
+                       "3 tuning attitudes from rest + 1 60 deg slew with 50 % preload",
+               "chosen": res[0]["config"], "configs": res, "reference": ref}, open(out, "w"), indent=1)
+    for o in res + ref:
+        print(f"{o['config']:12s} meet {o['n_meet']}/{o['n_runs']} effort {o['mean_effort_Nms']:.4f} slew "
+              f"{o['mean_effort_slew_Nms']:.4f} hold {o['mean_effort_hold_Nms']:.4f} settle {o['mean_settling_s']} "
+              f"jit max {o['max_jitter_p2p_deg']:.2f} handoff {[h and round(h, 1) for h in o['handoff_s']]}")
+
+
 def evaluate(runs, out):
     sets = {"a_ex": "example wheels + OreSat inertia, 20 attitudes, 80 deg/s spin (as shipped)",
             "a": "real wheels, 20 attitudes from rest",
@@ -112,8 +142,13 @@ def evaluate(runs, out):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["tune", "eval"])
+    ap.add_argument("what", choices=["tune", "tune_hybrid", "eval"])
     ap.add_argument("--runs", default="scratch/runs")
-    ap.add_argument("--out", default="results/summary.json", help="eval only")
+    ap.add_argument("--out", default="results/summary.json", help="eval and tune_hybrid")
     a = ap.parse_args()
-    tune(a.runs) if a.what == "tune" else evaluate(a.runs, a.out)
+    if a.what == "tune":
+        tune(a.runs)
+    elif a.what == "tune_hybrid":
+        tune_hybrid(a.runs, a.out)
+    else:
+        evaluate(a.runs, a.out)

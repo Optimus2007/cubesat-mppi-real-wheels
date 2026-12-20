@@ -1,6 +1,8 @@
 """Run the same sets as run_all.py on Modal CPU containers instead of this machine.
 
     modal run sim/modal_run.py --sets c_cf,b_cf,a_cf [--names lqr_00,mppi_00] [--out scratch/runs]
+        [--only hybrid,lqr]   # controllers
+        [--env HYBRID_RULE=err,HYBRID_ERR_DEG=5]   # extra settings for every run
         [--rate 1000]   # sim rate in Hz; use a separate --out for it
 
 Writes the same <out>/<set>/<name>.json and .npz files; finished runs are skipped.
@@ -33,18 +35,21 @@ def one(set_name, name, ctrl, env, seconds):
 
 
 @app.local_entrypoint()
-def main(sets: str, names: str = "", out: str = "scratch/runs", rate: int = 120):
+def main(sets: str, names: str = "", out: str = "scratch/runs", rate: int = 120, only: str = "", env: str = ""):
     import json
     sys.path.insert(0, HERE)
     import run_all
+    extra = dict(kv.split("=", 1) for kv in env.split(",") if kv)
     todo = []
     for s in sets.split(","):
         os.makedirs(os.path.join(out, s), exist_ok=True)
-        for name, ctrl, env in run_all.jobs(s):
+        for name, ctrl, job_env in run_all.jobs(s):
             f = os.path.join(out, s, name + ".json")
+            if only and ctrl not in only.split(","):
+                continue
             if (names and name not in names.split(",")) or (os.path.exists(f) and os.path.getsize(f)):
                 continue
-            todo.append((s, name, ctrl, {**env, "CUBESAT_RATE_HZ": str(rate)}, run_all.SECONDS))
+            todo.append((s, name, ctrl, {**job_env, **extra, "CUBESAT_RATE_HZ": str(rate)}, run_all.SECONDS))
     print(len(todo), "runs", flush=True)
     secs = failed = 0
     for r in one.starmap(todo, order_outputs=False, return_exceptions=True):

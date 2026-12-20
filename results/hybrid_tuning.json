@@ -1,0 +1,314 @@
+{
+ "rule": "most tuning runs meeting the requirement, then lowest mean total effort; tuning set = 3 tuning attitudes from rest + 1 60 deg slew with 50 % preload",
+ "chosen": "time30",
+ "configs": [
+  {
+   "config": "time30",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.1367919332945694,
+   "mean_effort_slew_Nms": 0.022780915563545716,
+   "mean_effort_hold_Nms": 0.022433013147942743,
+   "mean_settling_s": 18.316666666666666,
+   "max_jitter_p2p_deg": 0.2574541002008126,
+   "mean_ss_mean_deg": 0.1419018548849203,
+   "max_peak_h_pct": 60.96236529805337,
+   "handoff_s": [
+    30.016666666666666,
+    30.016666666666666,
+    30.016666666666666,
+    30.016666666666666
+   ]
+  },
+  {
+   "config": "time25",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.1390780341109557,
+   "mean_effort_slew_Nms": 0.025111788945170105,
+   "mean_effort_hold_Nms": 0.02243301314471001,
+   "mean_settling_s": 18.316666666666666,
+   "max_jitter_p2p_deg": 0.2574541001055947,
+   "mean_ss_mean_deg": 0.14190173134934703,
+   "max_peak_h_pct": 60.96236529805337,
+   "handoff_s": [
+    25.016666666666666,
+    25.016666666666666,
+    25.016666666666666,
+    25.016666666666666
+   ]
+  },
+  {
+   "config": "err5rate0.5",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.14107558569381368,
+   "mean_effort_slew_Nms": 0.02710520545137421,
+   "mean_effort_hold_Nms": 0.02243301318494037,
+   "mean_settling_s": 18.316666666666666,
+   "max_jitter_p2p_deg": 0.25745410093678184,
+   "mean_ss_mean_deg": 0.14190162313540605,
+   "max_peak_h_pct": 60.96236529805337,
+   "handoff_s": [
+    22.083333333333332,
+    20.925,
+    22.733333333333334,
+    15.883333333333333
+   ]
+  },
+  {
+   "config": "time20",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.1412236680635977,
+   "mean_effort_slew_Nms": 0.027252443047919933,
+   "mean_effort_hold_Nms": 0.022433013202404376,
+   "mean_settling_s": 18.339583333333334,
+   "max_jitter_p2p_deg": 0.2574541061083319,
+   "mean_ss_mean_deg": 0.1419021947973206,
+   "max_peak_h_pct": 60.96236529805337,
+   "handoff_s": [
+    20.016666666666666,
+    20.016666666666666,
+    20.016666666666666,
+    20.016666666666666
+   ]
+  },
+  {
+   "config": "err10rate1",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.14199758696547585,
+   "mean_effort_slew_Nms": 0.02765826433919537,
+   "mean_effort_hold_Nms": 0.02243302341175535,
+   "mean_settling_s": 18.129166666666666,
+   "max_jitter_p2p_deg": 0.25745410071467734,
+   "mean_ss_mean_deg": 0.14183118806432488,
+   "max_peak_h_pct": 61.26345785608752,
+   "handoff_s": [
+    20.5,
+    19.683333333333334,
+    21.508333333333333,
+    13.491666666666667
+   ]
+  },
+  {
+   "config": "err5rate1",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.14199758696547585,
+   "mean_effort_slew_Nms": 0.02765826433919537,
+   "mean_effort_hold_Nms": 0.02243302341175535,
+   "mean_settling_s": 18.129166666666666,
+   "max_jitter_p2p_deg": 0.25745410071467734,
+   "mean_ss_mean_deg": 0.14183118806432488,
+   "max_peak_h_pct": 61.26345785608752,
+   "handoff_s": [
+    20.5,
+    19.683333333333334,
+    21.508333333333333,
+    13.491666666666667
+   ]
+  },
+  {
+   "config": "err2",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.1419990650158935,
+   "mean_effort_slew_Nms": 0.027727467575851483,
+   "mean_effort_hold_Nms": 0.022433023291824533,
+   "mean_settling_s": 18.112499999999997,
+   "max_jitter_p2p_deg": 0.25745410210782704,
+   "mean_ss_mean_deg": 0.14183415020535023,
+   "max_peak_h_pct": 61.26200395211514,
+   "handoff_s": [
+    20.141666666666666,
+    19.291666666666668,
+    21.083333333333332,
+    13.816666666666666
+   ]
+  },
+  {
+   "config": "err10rate2",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.14253151024959204,
+   "mean_effort_slew_Nms": 0.028261702897634362,
+   "mean_effort_hold_Nms": 0.0224330230788062,
+   "mean_settling_s": 18.129166666666666,
+   "max_jitter_p2p_deg": 0.2574541061083319,
+   "mean_ss_mean_deg": 0.14183683747222006,
+   "max_peak_h_pct": 61.32298960484904,
+   "handoff_s": [
+    18.891666666666666,
+    18.28333333333333,
+    20.016666666666666,
+    11.666666666666668
+   ]
+  },
+  {
+   "config": "err20rate2",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.14253151024959204,
+   "mean_effort_slew_Nms": 0.028261702897634362,
+   "mean_effort_hold_Nms": 0.0224330230788062,
+   "mean_settling_s": 18.129166666666666,
+   "max_jitter_p2p_deg": 0.2574541061083319,
+   "mean_ss_mean_deg": 0.14183683747222006,
+   "max_peak_h_pct": 61.32298960484904,
+   "handoff_s": [
+    18.891666666666666,
+    18.28333333333333,
+    20.016666666666666,
+    11.666666666666668
+   ]
+  },
+  {
+   "config": "err5",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.1429355680425018,
+   "mean_effort_slew_Nms": 0.0283846201697685,
+   "mean_effort_hold_Nms": 0.022433023823066882,
+   "mean_settling_s": 18.179166666666667,
+   "max_jitter_p2p_deg": 0.25745410576477956,
+   "mean_ss_mean_deg": 0.14183953897932458,
+   "max_peak_h_pct": 61.3362947687804,
+   "handoff_s": [
+    18.458333333333332,
+    17.683333333333334,
+    19.45,
+    11.725000000000001
+   ]
+  },
+  {
+   "config": "err10",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.14395202840240956,
+   "mean_effort_slew_Nms": 0.029211180986311917,
+   "mean_effort_hold_Nms": 0.02243302598744482,
+   "mean_settling_s": 18.0,
+   "max_jitter_p2p_deg": 0.25745410355571574,
+   "mean_ss_mean_deg": 0.14181077831702663,
+   "max_peak_h_pct": 60.971986294264966,
+   "handoff_s": [
+    16.791666666666668,
+    16.208333333333332,
+    17.975,
+    9.766666666666666
+   ]
+  },
+  {
+   "config": "time15",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.14455189380795552,
+   "mean_effort_slew_Nms": 0.03058385803870741,
+   "mean_effort_hold_Nms": 0.022433013389109135,
+   "mean_settling_s": 19.2,
+   "max_jitter_p2p_deg": 0.2574540350134949,
+   "mean_ss_mean_deg": 0.14190219250918953,
+   "max_peak_h_pct": 60.96236529805337,
+   "handoff_s": [
+    15.016666666666666,
+    15.016666666666666,
+    15.016666666666666,
+    15.016666666666666
+   ]
+  },
+  {
+   "config": "err20",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.1459419834680625,
+   "mean_effort_slew_Nms": 0.03119330231056395,
+   "mean_effort_hold_Nms": 0.022433027150454563,
+   "mean_settling_s": 16.522916666666667,
+   "max_jitter_p2p_deg": 0.25745407835938383,
+   "mean_ss_mean_deg": 0.1418066694260123,
+   "max_peak_h_pct": 60.97195066640663,
+   "handoff_s": [
+    14.708333333333334,
+    14.275,
+    16.216666666666665,
+    7.625
+   ]
+  },
+  {
+   "config": "err40",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.15047696265246113,
+   "mean_effort_slew_Nms": 0.03623771040677105,
+   "mean_effort_hold_Nms": 0.02232893936345977,
+   "mean_settling_s": 20.641666666666666,
+   "max_jitter_p2p_deg": 0.2574540292049258,
+   "mean_ss_mean_deg": 0.1405301835060574,
+   "max_peak_h_pct": 66.3522986548199,
+   "handoff_s": [
+    11.808333333333334,
+    11.058333333333334,
+    13.833333333333334,
+    4.658333333333333
+   ]
+  },
+  {
+   "config": "time10",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.1514510849479056,
+   "mean_effort_slew_Nms": 0.037041545804981674,
+   "mean_effort_hold_Nms": 0.02243302705831075,
+   "mean_settling_s": 21.454166666666666,
+   "max_jitter_p2p_deg": 0.2574743837071679,
+   "mean_ss_mean_deg": 0.14002966536122552,
+   "max_peak_h_pct": 80.25662365142824,
+   "handoff_s": [
+    10.008333333333333,
+    10.008333333333333,
+    10.008333333333333,
+    0.00833333333333286
+   ]
+  }
+ ],
+ "reference": [
+  {
+   "config": "lqr",
+   "n_runs": 4,
+   "n_meet": 4,
+   "mean_effort_Nms": 0.16215366221252736,
+   "mean_effort_slew_Nms": 0.04698831494383895,
+   "mean_effort_hold_Nms": 0.02243311329550407,
+   "mean_settling_s": 20.7125,
+   "max_jitter_p2p_deg": 0.25746920880517504,
+   "mean_ss_mean_deg": 0.14751156501716808,
+   "max_peak_h_pct": 99.24749255320961,
+   "handoff_s": [
+    null,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "config": "mppi",
+   "n_runs": 4,
+   "n_meet": 2,
+   "mean_effort_Nms": 0.06884283253868617,
+   "mean_effort_slew_Nms": 0.02291676082124159,
+   "mean_effort_hold_Nms": 0.009092706763896292,
+   "mean_settling_s": 18.370833333333334,
+   "max_jitter_p2p_deg": 0.3541990954610291,
+   "mean_ss_mean_deg": 0.2877275237475477,
+   "max_peak_h_pct": 61.03031825487635,
+   "handoff_s": [
+    null,
+    null,
+    null,
+    null
+   ]
+  }
+ ]
+}
