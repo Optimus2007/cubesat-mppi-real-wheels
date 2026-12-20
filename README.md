@@ -102,6 +102,71 @@ modal run sim/modal_run.py --sets b,c --rate 1000 --out scratch/runs_1000hz   # 
 python sim/aggregate.py eval --runs scratch/runs_1000hz --out results/summary_1000hz.json
 ```
 
+## Hybrid: MPPI slew, LQR hold
+
+Elodin's team suggested using MPPI for the slew and LQR for fine pointing. **It works for the slew,
+not for the hold.** The hybrid meets the requirement in all 52 runs. It slews with MPPI's low effort
+and holds as steadily as LQR, but holding also costs what LQR costs.
+
+| scenario | controller | meets requirement | median settling, s | steady error, mean / worst, ° | worst jitter, ° | at torque limit, s | peak momentum, % | effort, mN m s: first 30 s / last 30 s / all 180 s |
+|---|---|---|---|---|---|---|---|---|
+| (a) 20 random attitudes | LQR | 20/20 | 22.4 | 0.17 / 0.27 | 0.26 | 38.1 | 100 | 49 / 22 / 161 |
+| (a) 20 random attitudes | MPPI | 6/20 | 20.9 | 0.27 / 0.53 | 0.50 | 2.4 | 64 | 25 / 8 / 63 |
+| (a) 20 random attitudes | **hybrid** | 20/20 | 20.7 | 0.16 / 0.25 | 0.26 | 16.9 | 62 | 25 / 22 / 135 |
+| (b) 8 slews of 90° | LQR | 8/8 | 23.0 | 0.05 / 0.15 | 0.25 | 34.9 | 82 | 39 / 22 / 155 |
+| (b) 8 slews of 90° | MPPI | 3/8 | 17.8 | 0.26 / 0.73 | 0.56 | 2.3 | 57 | 20 / 7 / 58 |
+| (b) 8 slews of 90° | **hybrid** | 8/8 | 17.7 | 0.05 / 0.15 | 0.25 | 12.1 | 56 | 19 / 22 / 128 |
+| (c) as b, wheels at 75 % | LQR | 3/8 | 30.0 (3/8 settled) | 52.46 / 119.10 | 2.26 | 20.7 | 100 | 25 / 17 / 117 |
+| (c) as b, wheels at 75 % | MPPI | 0/8 | 23.6 | 0.45 / 0.86 | 0.62 | 2.1 | 100 | 25 / 15 / 102 |
+| (c) as b, wheels at 75 % | **hybrid** | 8/8 | 23.8 | 0.09 / 0.21 | 0.26 | 12.4 | 100 | 26 / 21 / 137 |
+| (c*) as c, torque clipped first | LQR | 8/8 | 23.8 | 0.09 / 0.22 | 0.26 | 27.7 | 100 | 30 / 21 / 145 |
+| (c*) as c, torque clipped first | MPPI | 0/8 | 23.6 | 0.44 / 0.82 | 0.69 | 2.1 | 100 | 25 / 15 / 102 |
+| (c*) as c, torque clipped first | **hybrid** | 8/8 | 23.8 | 0.09 / 0.21 | 0.26 | 12.4 | 100 | 26 / 21 / 137 |
+| (b) at 1000 Hz | LQR | 8/8 | 24.4 | 0.03 / 0.07 | 0.10 | 26.3 | 82 | 37 / 18 / 131 |
+| (b) at 1000 Hz | MPPI | 3/8 | 17.9 | 0.36 / 1.59 | 1.53 | 2.2 | 56 | 19 / 7 / 54 |
+| (b) at 1000 Hz | **hybrid** | 8/8 | 17.7 | 0.02 / 0.07 | 0.10 | 5.9 | 56 | 19 / 18 / 106 |
+
+(c\*) clips the torque before the momentum cutoff test. Settling, effort and time at the limit are
+per run. "First 30 s" starts at the slew command, or at the start of the run in (a).
+
+![Hybrid comparison](results/chart_hybrid.png)
+
+- **Slew:** in (a) and (b) the hybrid uses about half of LQR's effort in the first 30 s and settles as
+  fast as MPPI.
+- **Hold:** the last 30 s cost the same as with LQR, about three times MPPI's effort. Over 180 s the
+  hybrid saves 16 to 19 % against LQR in (a) and (b) but uses about twice MPPI's effort. The saving is
+  made once per slew, so a longer hold dilutes it.
+- **Near saturation (c):** the hybrid passes 8/8 with both cutoff orders. LQR passes 3/8 with the
+  example's order, because it gets stuck. LQR's lower effort there comes from those stuck runs. With
+  the torque clipped first, the hybrid saves only 6 %.
+
+**Handoff rule:** MPPI for 30 s after the slew command, then LQR until the next command, so it cannot
+chatter. I tried 15 settings of three rules (error, error and rate, fixed time) on the four tuning
+cases only. All 15 passed every case, so the lowest effort decided
+([data](results/hybrid_tuning.json)).
+
+**Limits**
+
+- 30 s was the longest time I tried, and effort was still falling, so it is not a proven optimum. It
+  also only fits these slews and wheels; a slower spacecraft would need longer.
+- A rule based on state is safer: handing off below 5° and 0.5°/s also passes all 52 runs, with 1 to
+  8 % more effort than the fixed time ([data](results/hybrid.json)).
+- All runs in this table are on Modal CPUs. MPPI's pass count depends on the machine: it passes 6/20
+  and 3/8 here, 10/20 and 4/8 on the Mac above, with the same code. Its jitter sits close to the
+  limit, so rounding flips single runs. LQR's counts are the same on both.
+- One simulation seed per case, and not tested from an 80 °/s spin.
+
+```bash
+R="modal run sim/modal_run.py"; S="HYBRID_RULE=errrate,HYBRID_ERR_DEG=5,HYBRID_RATE_DEG_S=0.5"
+$R --sets htune,tune --out scratch/runs_hybrid
+python sim/aggregate.py tune_hybrid --runs scratch/runs_hybrid --out results/hybrid_tuning.json
+$R --sets a,b,c,c_cf --out scratch/runs_hybrid
+$R --sets b --rate 1000 --out scratch/runs_hybrid_1000hz
+$R --sets a,b,c,c_cf --only hybrid --env $S --out scratch/runs_hybrid_state
+$R --sets b --rate 1000 --only hybrid --env $S --out scratch/runs_hybrid_state_1000hz
+python sim/hybrid_report.py
+```
+
 ## Run it
 
 ```bash
@@ -123,10 +188,12 @@ takes about 64 GB.
 - The 3U inertia is a uniform-box estimate; MinXSS does not publish its own.
 - Jitter is checked on all three axes. MinXSS requires it on two.
 - LQR is as shipped. MPPI was tuned over 36 configurations on separate attitudes, with the example's
-  wheel model. A different MPPI design, such as a fine-pointing mode, could do better.
+  wheel model. A different MPPI design, such as a fine-pointing mode, could do better. Handing the
+  hold to LQR does (see [Hybrid](#hybrid-mppi-slew-lqr-hold)).
 - The wheel model has no gyroscopic coupling, so system momentum is not conserved.
-- One simulation seed per case. The starred sets ran on Modal, the rest on a Mac. In a repeat of one
-  case on both, LQR agreed to 9 digits; MPPI's worst error was 0.73° and 0.82°, failing both times.
+- One simulation seed per case. The starred sets ran on Modal, the rest on a Mac. In a repeat of
+  (a) and (b) on Modal, LQR passed the same runs, but 13 of 28 MPPI runs changed between pass and
+  fail: 10/20 became 6/20 and 4/8 became 3/8. Read MPPI's pass counts as rough.
 
 ## Credit
 
