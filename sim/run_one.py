@@ -1,6 +1,6 @@
 """One cube-sat run, headless. Configure with environment variables (see make_sim.py), then
 
-    python sim/run_one.py <lqr|mppi> <seconds> [series_out.npz]
+    python sim/run_one.py <lqr|mppi|hybrid> <seconds> [series_out.npz]
 
 prints one JSON line of metrics. All pointing metrics use the TRUE attitude
 (ore_sat.world_pos) against the goal (ore_sat.goal), not the Kalman estimate.
@@ -16,6 +16,10 @@ prints one JSON line of metrics. All pointing metrics use the TRUE attitude
   peak_h_pct     max over wheels and time of |h| / H_MAX, percent
   hit_momentum_sat     peak_h_pct >= 99 %
   effort_Nms     sum over wheels of integral |applied torque| dt
+  effort_slew_Nms / effort_hold_Nms    the same over the first 30 s after the slew command (or the
+                 start) / over the last 30 s
+  handoff_s, handoff_err_deg           hybrid only: when it switched to LQR after the slew command,
+                 and the true error then; null if it never did
 """
 import json
 import os
@@ -46,6 +50,8 @@ wall = time.perf_counter() - t0
 rw = [f"rw_{i}" for i in (1, 2, 3)]
 cols = (["ore_sat.world_pos", "ore_sat.goal"] + [f"{r}.rw_force" for r in rw]
         + [f"{r}.rw_ang_momentum" for r in rw])
+if ctrl == "hybrid":
+    cols.append("ore_sat.hybrid_state")
 df = ex.history(cols)
 pos = onp.stack(df["ore_sat.world_pos"].to_numpy())
 goal = onp.stack(df["ore_sat.goal"].to_numpy())
@@ -85,6 +91,7 @@ jit = max(float((ev[i:i + win].max(0) - ev[i:i + win].min(0)).max())
           for i in range(0, max(1, len(ev) - win + 1), S.PLAN_TICKS))
 at_lim = onp.any(onp.abs(tau_axis[1:]) >= 0.999 * P.TAU_MAX, axis=1)
 peak_h = float(onp.abs(h).max() / P.H_MAX * 100)
+slew = (t >= t_cmd) & (t < t_cmd + SS_WINDOW)
 out = {
     "controller": ctrl, "config": P.CONFIG, "cutoff": P.CUTOFF, "q0": S._Q0_ENV, "w0_deg_s": float(os.environ.get("CUBESAT_W0_DEG", "80")),
     "h0": S._H0, "slew_t": S.SLEW_T, "slew_deg": S.SLEW_DEG, "slew_axis": S._SLEW_AXIS,
@@ -96,9 +103,20 @@ out = {
     "t_at_torque_limit_s": float(at_lim.sum() * dt),
     "peak_h_pct": peak_h, "hit_momentum_sat": bool(peak_h >= 99.0),
     "effort_Nms": float(onp.abs(tau_axis[1:]).sum() * dt),
+    "effort_slew_Nms": float(onp.abs(tau_axis[slew]).sum() * dt),
+    "effort_hold_Nms": float(onp.abs(tau_axis[ss]).sum() * dt),
     "final_err_deg": float(err[-1]), "max_err_after_cmd_deg": float(err[t >= t_cmd].max()),
     "wall_ms_per_tick": 1000 * wall / ticks,
 }
+if ctrl == "hybrid":
+    on = onp.stack(df["ore_sat.hybrid_state"].to_numpy())[:, 0] > 0
+    # only switches after the slew command count (in slew runs the goal jumps one tick after it)
+    up = [i for i in onp.nonzero(on[1:] & ~on[:-1])[0] + 1 if t[i] > t_cmd]
+    i = up[0] if up else None
+    out.update(handoff_s=None if i is None else float(t[i] - t_cmd),
+               handoff_err_deg=None if i is None else float(err[i]), handoffs_after_command=len(up),
+               hybrid_rule=S.HYBRID_RULE, hybrid_err_deg=S.HYBRID_ERR_DEG,
+               hybrid_rate_deg_s=S.HYBRID_RATE_DEG_S, hybrid_time_s=S.HYBRID_TIME_S)
 if len(sys.argv) > 3:
     # 10 Hz series for charts; $CUBESAT_SERIES=full keeps every tick (for the video overlay)
     k = 1 if os.environ.get("CUBESAT_SERIES") == "full" else S.PLAN_TICKS

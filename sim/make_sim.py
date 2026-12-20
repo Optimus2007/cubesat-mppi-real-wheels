@@ -19,6 +19,11 @@ unchanged):
   5. controller from $CUBESAT_CONTROLLER: "lqr" (the example's `control`) or "mppi"
      (mppi_attitude.plan every 100 ms = 12 ticks at 120 Hz, held in between, plus a wheel momentum
      observer)
+     or "hybrid": MPPI until the handoff rule holds for 0.5 s, then the example's LQR. The
+     handoff is one-way; only a new slew command (goal jump > 5 deg) arms MPPI again
+     $HYBRID_RULE: "err" (error < $HYBRID_ERR_DEG), "errrate" (and body rate <
+     $HYBRID_RATE_DEG_S) or "time" ($HYBRID_TIME_S after the slew command); all on the
+     estimated attitude and rate, which is what a controller would have
   6. $CUBESAT_CUTOFF=clipfirst clips the torque before the momentum cutoff test (default
      "example" keeps the shipped order; see params.py)
   7. editor schematic and w.run(...) removed; the module exposes `w` and `system`.
@@ -192,11 +197,68 @@ def mppi_control(
     return el.SpatialForce(torque=u0), u_next, tick + 1.0, u0, h_next
 
 
+HYBRID_RULE = os.environ.get("HYBRID_RULE", "time")  # default: picked on the tuning set
+assert HYBRID_RULE in ("err", "errrate", "time"), HYBRID_RULE
+HYBRID_ERR_DEG = float(os.environ.get("HYBRID_ERR_DEG", "10"))
+HYBRID_RATE_DEG_S = float(os.environ.get("HYBRID_RATE_DEG_S", "1"))
+HYBRID_TIME_S = float(os.environ.get("HYBRID_TIME_S", "30"))
+HYBRID_DWELL_S = 0.5  # the rule must hold this long, so estimator noise cannot trigger it
+HYBRID_REARM_DEG = 5.0  # goal jump that counts as a new slew command
+
+# [1 once handed off to LQR, s since the slew command, s the rule has held]
+HybridState = Annotated[jax.Array, el.Component("hybrid_state", el.ComponentType(el.PrimitiveType.F64, (3,)))]
+HybridGoal = Annotated[jax.Array, el.Component("hybrid_goal", el.ComponentType(el.PrimitiveType.F64, (4,)))]
+
+
+@dataclass
+class Hybrid(el.Archetype):
+    hybrid_state: HybridState
+    hybrid_goal: HybridGoal
+
+
+def _angle_deg(a, b):
+    return np.degrees(2.0 * np.arccos(np.clip(np.abs(np.dot(a, b)), 0.0, 1.0)))
+
+
+@el.map
+def hybrid_control(
+    att_est: AttEst, ang_vel: AngVelEst, goal: Goal, u_nom: MppiU, tick: MppiTick, held: MppiHeld,
+    h_est: MppiH, state: HybridState, last_goal: HybridGoal,
+) -> tuple[ControlForce, MppiU, MppiTick, MppiHeld, MppiH, HybridState, HybridGoal]:
+    new_slew = _angle_deg(goal.vector(), last_goal) > HYBRID_REARM_DEG
+    lqr_on, since, held_for = np.where(new_slew, np.zeros(3), state)
+    u_nom = np.where(new_slew, 0.0, u_nom)
+    err = _angle_deg(att_est.vector(), goal.vector())
+    if HYBRID_RULE == "time":
+        ready = since >= HYBRID_TIME_S - HYBRID_DWELL_S
+    else:
+        ready = err < HYBRID_ERR_DEG
+        if HYBRID_RULE == "errrate":
+            ready = np.logical_and(ready, np.degrees(la.norm(ang_vel)) < HYBRID_RATE_DEG_S)
+    held_for = np.where(ready, held_for + SIM_TIME_STEP, 0.0)
+    lqr_on = np.maximum(lqr_on, np.where(held_for >= HYBRID_DWELL_S, 1.0, 0.0))
+
+    def do_plan(_):
+        key = jax.random.fold_in(jax.random.PRNGKey(MPPI_SEED), np.round(tick / PLAN_TICKS * 12).astype(np.int32))
+        return MPPI.plan(att_est.vector(), ang_vel, h_est, goal.vector(), u_nom, key)
+
+    plan_now = np.logical_and(lqr_on == 0.0, np.logical_or(np.mod(tick, float(PLAN_TICKS)) == 0.0, new_slew))
+    u_mppi, u_next = jax.lax.cond(plan_now, do_plan, lambda _: (held, u_nom), None)
+    # the example's LQR law, as in `control`
+    e = (att_est.inverse() * goal).vector()
+    u_lqr = -1.0 * ang_vel * d + np.sign(e[3]) * e[:3] * k
+    u = np.where(lqr_on > 0.0, u_lqr, u_mppi)
+    _, h_next = MPPI.wheels(h_est, u, SIM_TIME_STEP)
+    return (el.SpatialForce(torque=u), u_next, tick + 1.0, u_mppi, h_next,
+            np.array([lqr_on, since + SIM_TIME_STEP, held_for]), goal.vector())
+
+
 # effectors
 ''')
 sub("        Debug(np.float64(0.0)),\n", """        Debug(np.float64(0.0)),
         GoalState(np.float64(0.0)),
         MppiState(np.zeros((MPPI.H, 3)), np.float64(0.0), np.zeros(3), np.array(_H0)),
+        Hybrid(np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0])),
 """)
 sub("            world_pos=el.SpatialTransform(linear=r0),\n",
     "            world_pos=el.SpatialTransform(linear=r0, angular=_Q0),\n")
@@ -211,7 +273,7 @@ s = src.index("exec = w.run(")
 src = src[:s] + '''system = el.six_dof(
     sys=sensors
     | kalman_filter
-    | (mppi_control if CONTROLLER == "mppi" else control)
+    | {"mppi": mppi_control, "hybrid": hybrid_control, "lqr": control}[CONTROLLER]
     | actuator_allocator
     | rw_drag
     | saturate_force

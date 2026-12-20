@@ -11,6 +11,7 @@ MPPI was tuned only on TUNE_Q0 and TUNE_SLEW, never on these):
   b        real wheels, 8 slews of 90 deg from the pointing goal at rest (slew at t = 10 s)
   c        as b, with every wheel preloaded to 75 % of its momentum capacity (8 sign patterns)
   a_cf, b_cf, c_cf   a, b, c with CUBESAT_CUTOFF=clipfirst
+  htune    the tune set for every hybrid handoff rule in HYBRID_CONFIGS (hybrid only)
 Each run writes <out>/<set>/<name>.json (one metrics line) and .npz (10 Hz series).
 """
 import argparse
@@ -40,15 +41,26 @@ TUNE_Q0 = ["-0.341102,0.221254,0.913613,0.002776", "-0.121066,-0.182980,0.632985
            "0.494481,-0.071517,-0.582231,0.641390"]
 SLEW_AXES = ["1,0,0", "-1,0,0", "0,1,0", "0,-1,0", "0,0,1", "0,0,-1", "1,1,1", "1,-1,0"]
 SECONDS = 180.0
+CONTROLLERS = ("lqr", "mppi", "hybrid")
+# handoff rules tried for the hybrid, on the tuning set only
+HYBRID_CONFIGS = {
+    **{f"err{e}": {"HYBRID_RULE": "err", "HYBRID_ERR_DEG": str(e)} for e in (2, 5, 10, 20, 40)},
+    **{f"err{e}rate{r}": {"HYBRID_RULE": "errrate", "HYBRID_ERR_DEG": str(e), "HYBRID_RATE_DEG_S": str(r)}
+       for e, r in ((5, 0.5), (5, 1), (10, 1), (10, 2), (20, 2))},
+    **{f"time{s}": {"HYBRID_RULE": "time", "HYBRID_TIME_S": str(s)} for s in (10, 15, 20, 25, 30)},
+}
 
 
 def jobs(name):
     if name.endswith("_cf"):  # same runs with the clip-first wheel model
         return [(n, c, {**e, "CUBESAT_CUTOFF": "clipfirst"}) for n, c, e in jobs(name[:-3])]
+    if name == "htune":
+        return [(f"{cfg}__{n}", c, {**e, **h}) for cfg, h in HYBRID_CONFIGS.items()
+                for n, c, e in jobs("tune") if c == "hybrid"]
     import params as P  # noqa: F401  (CONFIG comes from each job's env)
     h75 = 0.75 * 10.8e-3  # CubeWheel Medium capacity, params.CW_MED_H_MAX
     out = []
-    for ctrl in ("lqr", "mppi"):
+    for ctrl in CONTROLLERS:
         if name == "tune":
             for i, q in enumerate(TUNE_Q0):
                 out.append((f"{ctrl}_att{i}", ctrl, {"CUBESAT_Q0": q, "CUBESAT_W0_DEG": "0"}))
@@ -81,7 +93,7 @@ def main():
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--out", default="scratch/runs")
     ap.add_argument("--tag", default="")
-    ap.add_argument("--only", default="", help="lqr or mppi")
+    ap.add_argument("--only", default="", help="lqr, mppi or hybrid")
     ap.add_argument("--env", nargs="*", default=[])
     a = ap.parse_args()
     extra = dict(kv.split("=", 1) for kv in a.env)
