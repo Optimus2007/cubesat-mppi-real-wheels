@@ -38,3 +38,6 @@ third_party/
 # macOS
 .DS_Store
 ._*
+
+# rendered video
+media/

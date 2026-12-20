@@ -39,7 +39,8 @@ momentum capacity. Time at limit and effort are means per run.
   jitter limit. LQR's steady error is lower in all 28 runs of a and b.
 - **What MPPI does better:** it uses less wheel effort in all 28 of those runs and spends about 2 s
   at the torque limit, against 35 to 38 s for LQR.
-- **Near momentum saturation:** LQR gets stuck far from the target in 5 of 8 runs of (c). The example
+- **Near momentum saturation:** at the example's 120 Hz, LQR gets stuck far from the target in 5 of 8
+  runs of (c); at 1000 Hz it does not (see [below](#slow-motion-comparison)). The example
   tests the momentum cutoff before it clips the torque, so a large command can be refused while the
   wheel still has room. With the clip first (`CUBESAT_CUTOFF=clipfirst`, starred rows), LQR passes 8/8
   and MPPI still passes 0/8.
@@ -64,6 +65,42 @@ Nothing was timed on an Aleph. The Aleph Template's Python tests pass and its `h
 for aarch64 Linux, but deploying needs the board.
 
 ![Timing](results/chart_timing.png)
+
+## Slow-motion comparison
+
+A side-by-side video of both controllers on the same slews, rendered in the Elodin editor and slowed to
+0.1x at the key moments. It has two parts:
+
+1. **One 90° slew from (b), physics at 1000 Hz.** LQR runs every tick. MPPI keeps its 100 ms replan
+   period and holds its command in between. MPPI gets there first; LQR overshoots, then holds steadier.
+2. **One slew from (c) at the example's 120 Hz**, with its original cutoff order, where LQR gets stuck.
+
+Scenarios (b) and (c) at 1000 Hz, all 16 slews (Modal CPU, [data](results/summary_1000hz.json)):
+
+| scenario | LQR meets requirement, 120 Hz → 1000 Hz | MPPI meets requirement, 120 Hz → 1000 Hz |
+|---|---|---|
+| (b) slews of 90° | 8/8 → 8/8 | 4/8 → 3/8 |
+| (c) wheels preloaded to 75 % | **3/8 → 8/8** | 0/8 → 0/8 |
+
+- **Same conclusion in (b):** MPPI always ends within 2°, and every failure is the jitter limit.
+- **Different in (c):** LQR no longer gets stuck. The cutoff tests *command × time step* before clipping,
+  and LQR's command at 90° error is about 560 times the wheel's limit. At 120 Hz it is refused with up
+  to 43 % of the wheel's capacity still free, at 1000 Hz only within the last 5 %.
+
+In the view, the wheels are drawn oversized. The rods on their axes show torque, and the overlay says when
+the spin is drawn slower than real. To regenerate it you need the
+[Elodin editor](https://github.com/elodin-sys/elodin/releases/tag/v0.23.0) 0.23.0 and ffmpeg. Keep the
+work folder off exFAT drives, and leave part of the two editor windows uncovered while it captures.
+
+```bash
+export ELODIN_BIN=/path/to/elodin WORK=$TMPDIR/elodin_video
+python video/record_runs.py $WORK                  # 4 runs with their databases, about 550 MB
+python video/render_side_by_side.py capture $WORK  # editor frames, can be rerun to fill gaps
+python video/render_side_by_side.py encode $WORK   # media/*.mp4 and *.gif
+rm -r $WORK
+modal run sim/modal_run.py --sets b,c --rate 1000 --out scratch/runs_1000hz   # the table above
+python sim/aggregate.py eval --runs scratch/runs_1000hz --out results/summary_1000hz.json
+```
 
 ## Run it
 
