@@ -76,6 +76,19 @@ MinXSS's real inertia is not published in either paper. Real mass is not uniform
 estimate is only good to perhaps tens of percent. For comparison, the Elodin example's OreSat
 model is (0.0152, 0.0146, 0.0062) kg m² at 2.825 kg.
 
+## Disturbance torque (assumption, back to back slews only)
+
+The simulation has no external torque. The disturbance runs add a constant 1e-6 N m, fixed in the body and
+split equally over the three axes. This is an **assumption**: a rounded worst case for a 3U in LEO with every
+part aligned and constant, which real torques are not.
+
+| part | size | source |
+|---|---|---|
+| aerodynamic drag | up to 6e-7 N m | CubeSat attitude study, arXiv:2408.00176, https://arxiv.org/abs/2408.00176 (upper limit it cites) |
+| gravity gradient | 5.6e-8 N m | same paper, at 300 km |
+| residual magnetic dipole | about 5e-7 N m | **estimate**: assumed 0.01 A m² in a 5e-5 T field |
+| solar pressure | about 5e-9 N m | **estimate**: 4.5e-6 Pa x 1.5 x 0.034 m² x 0.02 m |
+
 ## Elodin example and Aleph
 
 - Elodin monorepo, Apache-2.0: https://github.com/elodin-sys/elodin at commit

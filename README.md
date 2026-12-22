@@ -167,6 +167,85 @@ $R --sets b --rate 1000 --only hybrid --env $S --out scratch/runs_hybrid_state_1
 python sim/hybrid_report.py
 ```
 
+## Back to back slews
+
+Elodin's team suggested testing the error + rate handoff on slews that follow each other. **The new
+handoff passes as often as the old 30 s one and never switched back to MPPI inside a slew. Wheel momentum
+only builds up in the hybrid study's wheel model, and there it is a model error, not physics.**
+
+**Setup:** simulation only, 10 sequences of 8 random 90° slews (seeds 1000 to 1009), the same for every
+controller, at 120 Hz with the torque clipped before the momentum cutoff test for all four controllers.
+
+- **Mode A, back to back:** the next slew starts once 2° and 0.3° per 10 s have held for 10 s (timeout 170 s).
+- **Mode B, fixed time:** each slew gets 170 s and is judged on its last 30 s, as in the earlier runs.
+- **Error + rate handoff:** below 5° and 0.5°/s for 0.5 s, the thresholds used before.
+
+**Two additions to the model**
+
+- **Gyroscopic torque:** the example leaves out the wheels' gyroscopic torque, so total momentum is not
+  conserved and slews about tilted axes leave momentum in the wheels. With the torque added, a two-slew
+  check conserved momentum to about 0.2 % of one wheel's capacity.
+- **\*Disturbance (assumption):** the simulation has no external torque, so I also ran a constant 1 µN m,
+  fixed in the body along (1,1,1). It is a rounded LEO estimate, not a measurement ([sources.md](sources.md)).
+
+Slews that meet the requirement, by mode and starting wheel momentum:
+
+| model | controller | A, 0 % | A, 50 % | B, 0 % | B, 50 % | momentum left after slew 1 → 8, % (B, 0 %) | highest peak, % (B, 0 %) |
+|---|---|---|---|---|---|---|---|
+| hybrid study model | LQR | 78/80 | 76/80 | 66/80 | 64/80 | 21 → 58 | 100 |
+| hybrid study model | MPPI | 80/80 | 80/80 | 55/80 | 0/80 | 8 → 25 | 78 |
+| hybrid study model | hybrid, 30 s | 80/80 | 80/80 | 67/80 | 67/80 | 9 → 24 | 77 |
+| hybrid study model | hybrid, error + rate | 80/80 | 80/80 | 67/80 | 67/80 | 8 → 24 | 78 |
+| + disturbance* | LQR | 78/80 | 76/80 | 67/80 | 65/80 | 21 → 58 | 100 |
+| + disturbance* | MPPI | 80/80 | 80/80 | 11/80 | 0/80 | 8 → 26 | 79 |
+| + disturbance* | hybrid, 30 s | 80/80 | 80/80 | 67/80 | 67/80 | 9 → 23 | 70 |
+| + disturbance* | hybrid, error + rate | 80/80 | 80/80 | 68/80 | 67/80 | 7 → 22 | 70 |
+| + gyroscopic torque | LQR | 80/80 | 80/80 | 69/80 | 66/80 | 0 → 0 | 82 |
+| + gyroscopic torque | MPPI | 80/80 | 78/80 | 58/80 | 2/80 | 0 → 0 | 56 |
+| + gyroscopic torque | hybrid, 30 s | 80/80 | 80/80 | 69/80 | 66/80 | 0 → 0 | 55 |
+| + gyroscopic torque | hybrid, error + rate | 80/80 | 80/80 | 69/80 | 66/80 | 0 → 0 | 55 |
+| + gyroscopic torque and disturbance* | LQR | 80/80 | 80/80 | 67/80 | 66/80 | 1 → 5 | 88 |
+| + gyroscopic torque and disturbance* | MPPI | 80/80 | 79/80 | 7/80 | 1/80 | 1 → 5 | 60 |
+| + gyroscopic torque and disturbance* | hybrid, 30 s | 80/80 | 80/80 | 67/80 | 66/80 | 1 → 5 | 61 |
+| + gyroscopic torque and disturbance* | hybrid, error + rate | 80/80 | 80/80 | 67/80 | 66/80 | 1 → 5 | 61 |
+
+"Momentum left" is the fullest wheel at the end of a slew, averaged over the 10 sequences.
+
+![Wheel momentum over one sequence](results/chart_back_to_back.png)
+
+- **Momentum:** in the hybrid study's model LQR's wheels fill up over the 8 slews, and it fails 2 to 6 of
+  80 slews because it loses the target. With the gyroscopic torque the wheels return to about 0 % after
+  every slew. The assumed disturbance then adds about 5 % of capacity in 23 minutes.
+- **Effort (Mode A, 0 % start, gyroscopic torque):** 27 mN m s per slew for the error + rate hybrid, 22 for
+  the 30 s hybrid and MPPI, 46 for LQR. Median time to meet the requirement: 31, 31, 31 and 35 s.
+- **30 s handoff in Mode A:** MPPI often meets the requirement before 30 s have passed since the command,
+  so in 29 of those 80 slews this hybrid never handed off and was plain MPPI.
+- **Chattering:** none, but the handoff is one-way within a slew, so it cannot happen. From 50 % with the
+  gyroscopic torque, the state left the thresholds again after the handoff in 37 of 80 slews (Mode A). A
+  rule without the one-way latch could chatter there.
+- **Starting at 50 % with the gyroscopic torque:** every controller reaches the momentum limit in 9 or 10 of
+  10 sequences. The error + rate hybrid needs a median of 58 s to meet the requirement and LQR 40 s, so the
+  hybrid's advantage is gone. The handoff comes at 46 s instead of 20 s.
+- **MPPI:** meets the 10 s test in Mode A, but its jitter fails most of Mode B's 30 s test.
+
+**Caveats**
+
+- **Mode B's shared failures come late in the run.** LQR and both hybrids mostly fail the same slews, on jitter
+  just above the limit (0.31 to 0.41°). With the gyroscopic torque and a 0 % start they pass 50/50 in slews
+  1 to 5, then 8, 9 and 2 of 10 in slews 6, 7 and 8. The likely cause is the attitude estimate: its two
+  reference directions close from about 90° apart in slew 3 to 23° in slew 8, and its error grows.
+- MPPI and the hybrids' planner do not know about the gyroscopic torque or the disturbance, and nothing was
+  retuned for either.
+- Mode A's test is easier than Mode B's: any 10 s window counts.
+- MPPI's jitter is close to the limit and its counts change between machines, as noted above. One noise seed
+  per sequence.
+- The earlier results with preloaded wheels, scenario (c), also lack the gyroscopic torque. I have not rerun them.
+
+```bash
+modal run sim/modal_seq.py --cap 6 --variants plain,dist,gyro,gyro_dist   # 640 runs, about $4
+python sim/seq_report.py                   # results/back_to_back.json, the table and the chart
+```
+
 ## Run it
 
 ```bash
@@ -190,7 +269,8 @@ takes about 64 GB.
 - LQR is as shipped. MPPI was tuned over 36 configurations on separate attitudes, with the example's
   wheel model. A different MPPI design, such as a fine-pointing mode, could do better. Handing the
   hold to LQR does (see [Hybrid](#hybrid-mppi-slew-lqr-hold)).
-- The wheel model has no gyroscopic coupling, so system momentum is not conserved.
+- The wheel model has no gyroscopic coupling, so system momentum is not conserved. Only
+  [Back to back slews](#back-to-back-slews) also has runs with it.
 - One simulation seed per case. The starred sets ran on Modal, the rest on a Mac. In a repeat of
   (a) and (b) on Modal, LQR passed the same runs, but 13 of 28 MPPI runs changed between pass and
   fail: 10/20 became 6/20 and 4/8 became 3/8. Read MPPI's pass counts as rough.
