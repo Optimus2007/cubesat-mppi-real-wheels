@@ -56,6 +56,13 @@ MPPI_SEED = int(os.environ.get("CUBESAT_MPPI_SEED", "0"))
 _H0 = [float(v) for v in os.environ.get("CUBESAT_H0", "0,0,0").split(",")]
 SLEW_T = float(os.environ.get("CUBESAT_SLEW_T", "-1"))
 SLEW_DEG = float(os.environ.get("CUBESAT_SLEW_DEG", "0"))
+SEQ_AXES = [[float(v) for v in a.split(",")] for a in os.environ.get("CUBESAT_SEQ_AXES", "").split(";") if a]
+SEQ_MODE = os.environ.get("CUBESAT_SEQ_MODE", "fixed")
+assert SEQ_MODE in ("b2b", "fixed"), SEQ_MODE
+SEQ_WINDOW_S = float(os.environ.get("CUBESAT_SEQ_WINDOW_S", "170"))
+SEQ_T0 = 10.0  # s, first command
+DIST_NM = [float(v) for v in os.environ.get("CUBESAT_DIST_NM", "0,0,0").split(",")]
+GYRO = os.environ.get("CUBESAT_GYRO", "0") == "1"
 _SLEW_AXIS = [float(v) for v in os.environ.get("CUBESAT_SLEW_AXIS", "1,0,0").split(",")]
 
 cache_directory = el._get_cache_dir()
@@ -419,6 +426,55 @@ def earth_point(pos: el.WorldPos, deg: UserGoal, tick: GoalTick) -> tuple[Goal, 
     return el.Quaternion(q), tick + 1.0
 
 
+SEQ_BLOCKS = 20  # the 10 s requirement window, checked every 0.5 s
+# [commands issued so far (n + 1 = all finished), ticks since the last command]
+SeqState = Annotated[jax.Array, el.Component("seq_state", el.ComponentType(el.PrimitiveType.F64, (2,)))]
+# per 0.5 s block: min (3) and max (3) of the body axis errors, max error angle, all in deg
+SeqWin = Annotated[jax.Array, el.Component("seq_win", el.ComponentType(el.PrimitiveType.F64, (SEQ_BLOCKS, 7)))]
+
+
+@dataclass
+class Seq(el.Archetype):
+    seq_state: SeqState
+    seq_win: SeqWin
+
+
+_EMPTY = np.array([1e9] * 3 + [-1e9] * 3 + [0.0])
+_NO_WIN = np.tile(np.array([0.0] * 6 + [1e9]), (SEQ_BLOCKS, 1))  # never passes
+_targets = [Q_GOAL0]
+for _a in SEQ_AXES:
+    _targets.append(_targets[-1] * el.Quaternion.from_axis_angle(
+        np.array(_a) / la.norm(np.array(_a)), np.radians(90.0)))
+Q_SEQ = np.stack([_t.vector() for _t in _targets])
+
+
+@el.map
+def seq_goal(pos: el.WorldPos, deg: UserGoal, goal: Goal, tick: GoalTick, state: SeqState, win: SeqWin,
+             ) -> tuple[Goal, GoalTick, SeqState, SeqWin]:
+    n, since = state
+    block = round(0.5 * SIM_RATE_HZ)
+    # true error against the goal in force
+    e = (pos.angular().inverse() * goal).vector()
+    ev = np.degrees(2.0 * np.where(e[3] < 0, -1.0, 1.0) * e[:3])
+    ang = np.degrees(2.0 * np.arccos(np.clip(np.abs(e[3]), 0.0, 1.0)))
+    win = np.where(np.mod(since, block) == 0.0, np.concatenate([win[1:], _EMPTY[None]]), win)
+    cur = win[-1]
+    cur = np.concatenate([np.minimum(cur[:3], ev), np.maximum(cur[3:6], ev), np.maximum(cur[6:], ang)])
+    win = win.at[-1].set(cur)
+    since = since + 1.0
+    met = ((np.mod(since, block) == 0.0) & (win[:, 6].max() <= PRM.REQ_ACCURACY_DEG)
+           & ((win[:, 3:6].max(0) - win[:, :3].min(0)).max() <= PRM.REQ_JITTER_DEG))
+    late = since * SIM_TIME_STEP >= SEQ_WINDOW_S - 1e-9
+    go = np.where(n == 0.0, (tick + 1.0) * SIM_TIME_STEP >= SEQ_T0,
+                  np.logical_or(late, met if SEQ_MODE == "b2b" else False)) & (n <= len(SEQ_AXES))
+    n = np.where(go, n + 1.0, n)
+    since = np.where(go, 0.0, since)
+    win = np.where(go, _NO_WIN, win)
+    q = np.where(n == 0.0, _earth_goal(pos.linear(), deg).vector(),
+                 Q_SEQ[np.clip(n, 0, len(SEQ_AXES)).astype(np.int32)])
+    return el.Quaternion(q), tick + 1.0, np.array([n, since]), win
+
+
 @el.map
 def control(att_est: AttEst, ang_vel: AngVelEst, goal: Goal) -> ControlForce:
     error = (att_est.inverse() * goal).vector()
@@ -624,6 +680,32 @@ def rw_effector(
     )
 
 
+@el.map
+def disturbance(force: el.Force, pos: el.WorldPos) -> el.Force:
+    return force + el.SpatialForce(torque=pos.angular() @ np.array(DIST_NM))
+
+
+@el.system
+def wheel_gyro(
+    edges: el.GraphQuery[RWEdge],
+    sat_query: el.Query[el.WorldPos, el.WorldVel, el.Force],
+    rw_query: el.Query[RWAngMomentum],
+) -> el.Query[el.Force]:
+    # The example adds the same torque to the body and to rw_ang_momentum, so the wheels' real
+    # momentum is -rw_ang_momentum and their gyroscopic torque -w x h_real is w x rw_ang_momentum
+    # (body frame). Folding this into the force keeps the example's rw_effector unchanged.
+    return edges.edge_fold(
+        sat_query,
+        rw_query,
+        el.Force,
+        el.SpatialForce(),
+        lambda f, pos, vel, force, h: f + el.SpatialForce(
+            linear=force.force() / 3.0,
+            torque=force.torque() / 3.0
+            + pos.angular() @ np.cross(pos.angular().inverse() @ vel.angular(), h)),
+    )
+
+
 J2 = 1.08262668e-3
 
 
@@ -675,6 +757,7 @@ sat = w.spawn(
         GoalState(np.float64(0.0)),
         MppiState(np.zeros((MPPI.H, 3)), np.float64(0.0), np.zeros(3), np.array(_H0)),
         Hybrid(np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0])),
+        *([Seq(np.zeros(2), _NO_WIN)] if SEQ_AXES else []),
     ],
     name="OreSat",
     id="ore_sat",
@@ -793,6 +876,11 @@ w.spawn(
     name="Earth",
 )
 
+effectors = rw_effector | gravity_effector
+if any(DIST_NM):
+    effectors = effectors | disturbance
+if GYRO:
+    effectors = effectors | wheel_gyro
 system = el.six_dof(
     sys=sensors
     | kalman_filter
@@ -801,9 +889,8 @@ system = el.six_dof(
     | rw_drag
     | saturate_force
     | calculate_speed
-    | rw_effector
-    | gravity_effector
-    | earth_point,
+    | effectors
+    | (seq_goal if SEQ_AXES else earth_point),
     integrator=el.Integrator.SemiImplicit,
 )
 if WHEEL_ANGLE:
