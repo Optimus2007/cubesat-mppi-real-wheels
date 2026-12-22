@@ -13,6 +13,7 @@ import time
 import modal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 app = modal.App("cubesat-back-to-back")
 image = modal.Image.debian_slim(python_version="3.13").pip_install(
     "elodin==0.23.0", "jax==0.10.0", "jaxlib==0.10.0", "numpy==2.5.5", "polars==2.2.0")
@@ -23,8 +24,6 @@ CORES, GIB = 2.0, 4
 USD_PER_S = CORES * 0.0000131 + GIB * 0.00000222  # Modal function list price, per physical core and GiB
 MAX_CONTAINERS = 50
 IN_FLIGHT_USD = MAX_CONTAINERS * 450 * USD_PER_S  # worst case unfinished work; the longest run takes about 430 s
-SEEDS = list(range(1000, 1010))
-N_SLEWS = 8
 CONTROLLERS = {
     "lqr": ("lqr", {}), "mppi": ("mppi", {}),
     "hybrid_time": ("hybrid", {"HYBRID_RULE": "time", "HYBRID_TIME_S": "30"}),
@@ -36,16 +35,8 @@ VARIANTS["gyro"] = {"CUBESAT_GYRO": "1"}
 VARIANTS["gyro_dist"] = {**VARIANTS["gyro"], **VARIANTS["dist"]}
 
 
-def sequence(seed):
-    """Slew axes (uniform on the sphere) and wheel momentum signs of one sequence."""
-    import numpy as np
-    rng = np.random.default_rng(seed)
-    a = rng.normal(size=(N_SLEWS, 3))
-    a /= np.linalg.norm(a, axis=1, keepdims=True)
-    return a, rng.choice([-1.0, 1.0], size=3)
-
-
 def jobs(variants):
+    from seq_defs import SEEDS, sequence
     out = []
     for i, seed in enumerate(SEEDS):
         axes, signs = sequence(seed)
