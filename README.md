@@ -170,8 +170,8 @@ python sim/hybrid_report.py
 ## Back to back slews
 
 Elodin's team suggested testing the error + rate handoff on slews that follow each other. **The new
-handoff passes as often as the old 30 s one and never switched back to MPPI inside a slew. Wheel momentum
-only builds up in the hybrid study's wheel model, and there it is a model error, not physics.**
+handoff passes as often as the old 30 s one and never switched back to MPPI inside a slew. Large wheel
+momentum build-up appears only in the hybrid study's wheel model, and there it is a model error, not physics.**
 
 **Setup:** simulation only, 10 sequences of 8 random 90° slews (seeds 1000 to 1009), the same for every
 controller, at 120 Hz with the torque clipped before the momentum cutoff test for all four controllers.
@@ -213,8 +213,8 @@ Slews that meet the requirement, by mode and starting wheel momentum:
 
 ![Wheel momentum over one sequence](results/chart_back_to_back.png)
 
-- **Momentum:** in the hybrid study's model LQR's wheels fill up over the 8 slews, and it fails 2 to 6 of
-  80 slews because it loses the target. With the gyroscopic torque the wheels return to about 0 % after
+- **Momentum:** in the hybrid study's model LQR's wheels fill up over the 8 slews, and in
+  1 to 5 of 80 slews it loses the target. With the gyroscopic torque the wheels return to about 0 % after
   every slew. The assumed disturbance then adds about 5 % of capacity in 23 minutes.
 - **Effort (Mode A, 0 % start, gyroscopic torque):** 27 mN m s per slew for the error + rate hybrid, 22 for
   the 30 s hybrid and MPPI, 46 for LQR. Median time to meet the requirement: 31, 31, 31 and 35 s.
@@ -226,7 +226,8 @@ Slews that meet the requirement, by mode and starting wheel momentum:
 - **Starting at 50 % with the gyroscopic torque:** every controller reaches the momentum limit in 9 or 10 of
   10 sequences. The error + rate hybrid needs a median of 58 s to meet the requirement and LQR 40 s, so the
   hybrid's advantage is gone. The handoff comes at 46 s instead of 20 s.
-- **MPPI:** meets the 10 s test in Mode A, but its jitter fails most of Mode B's 30 s test.
+- **MPPI:** passes 78 to 80 of 80 in Mode A. In Mode B its jitter fails 22 to 25 of 80 slews from 0 %, 69 to 73
+  with the assumed disturbance, and nearly all from 50 %.
 
 **Caveats**
 
